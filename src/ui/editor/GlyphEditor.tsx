@@ -194,18 +194,25 @@ export function GlyphEditor() {
 
   useEffect(draw);
 
+  // The observers below are set up once; they call the latest fit/draw through refs.
+  // (Re-subscribing on every redraw made the observer fire again and re-fit mid-drag: the "jump".)
+  const fitRef = useRef(fit);
+  const drawRef = useRef(draw);
+  fitRef.current = fit;
+  drawRef.current = draw;
+
   useEffect(() => {
     const el = wrapRef.current!;
+    const fit = () => fitRef.current();
+    const draw = () => drawRef.current();
     // Keep the drawing still when panels change height; only the first layout fits.
     let last: { w: number; h: number } | null = null;
     const ro = new ResizeObserver(() => {
       const c = canvasRef.current!;
       const w = c.clientWidth, h = c.clientHeight;
+      // Panels open below/beside the canvas: keep its top-left corner (and so the letter) still.
       if (!last || last.w === 0 || last.h === 0) fit();
-      else {
-        vp.panBy((w - last.w) / 2, (h - last.h) / 2);
-        draw();
-      }
+      else draw();
       last = { w, h };
     });
     ro.observe(el);
@@ -222,7 +229,7 @@ export function GlyphEditor() {
       themeMq.removeEventListener('change', draw);
       mo.disconnect();
     };
-  }, [fit, draw, vp]);
+  }, [vp]);
 
   // ---- Pointer handling: one pointer → tool, two pointers → pinch + pan.
   const pointers = useRef(new Map<number, Vec>());
