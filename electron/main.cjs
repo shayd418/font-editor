@@ -20,6 +20,7 @@ const getFile = (url, dest, onProgress) =>
   http.download(new URL(url), dest, { cancellationToken: new CancellationToken(), onProgress: (p) => onProgress(p.percent / 100) });
 
 let win = null;
+let installing = false;
 
 // ---- Where the editor lives ----
 const bundledEditor = path.join(__dirname, '..', 'dist', 'index.html');
@@ -79,7 +80,9 @@ else {
     Menu.setApplicationMenu(null);
     createWindow();
   });
-  app.on('window-all-closed', () => app.quit());
+  // Close at once: nothing is left to save, so skip Chromium's slow graceful shutdown.
+  // (Not while a shell update is installing: the updater runs the installer on quit.)
+  app.on('window-all-closed', () => (installing ? app.quit() : app.exit(0)));
 }
 
 // ---- Files ----
@@ -165,5 +168,6 @@ ipcMain.handle('update:install', () => {
     return;
   }
   // Silent install (no wizard), then the app starts again by itself.
+  installing = true;
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
 });
