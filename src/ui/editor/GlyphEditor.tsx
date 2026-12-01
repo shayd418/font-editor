@@ -36,6 +36,9 @@ export function GlyphEditor() {
   const fmt = useCallback((u: number) => formatLength(u, pctx, view.unitsMm), [pctx, view.unitsMm]);
   // Numbers the user types are in the same unit the labels show (mm or font units).
   const userScale = view.unitsMm && pctx ? pctx.mmPerUnit : 1;
+  const unitName = view.unitsMm && pctx ? 'מ״מ' : 'יח׳ גופן';
+  /** Length with its unit, for the selected item (the many small labels stay bare). */
+  const fmtUnit = useCallback((u: number) => `${fmt(u)} ${unitName}`, [fmt, unitName]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -93,10 +96,10 @@ export function GlyphEditor() {
       if (view.showPen) drawLines(g, vp, w, [[pctx.baseline, 'קו בסיס לכתיבה'], [pctx.topLine, 'קו עליון לכתיבה']], '#e11d48');
       if (store.ghost && store.ghost.index === gl.index) drawGhost(g, vp, store.ghost, theme.stroke);
       if (dims) drawDimensions(g, vp, dims, { lengths: view.showLengths, spans: view.showThickness }, fmt);
-      drawTarget(g, vp, gl, t, fmt, theme.selected);
+      drawTarget(g, vp, gl, t, fmtUnit, theme.selected);
       if (ctxRef.current) tool.drawOverlay?.(g, ctxRef.current);
     });
-  }, [doc, vp, coarse, showFill, tool, penCheck, dims, fmt, view, pctx, store.ghost]);
+  }, [doc, vp, coarse, showFill, tool, penCheck, dims, fmt, fmtUnit, view, pctx, store.ghost]);
 
   const fit = useCallback(() => {
     const c = canvasRef.current;
@@ -409,8 +412,12 @@ export function GlyphEditor() {
         {toggle('הצג עובי בין קווים מקבילים', view.showThickness, 'M4 4h2v16H4zm14 0h2v16h-2zM8 11h8v2H8zm0 0l3-3v8z', () => settings.setView({ showThickness: !view.showThickness }))}
         {toggle('עובר קולמוס: מה ייכתב בפועל', view.showPen, 'M20.7 5.6l-2.3-2.3a1 1 0 00-1.4 0L4 16.3V20h3.7l13-13a1 1 0 000-1.4zM6.9 18H6v-.9l9.1-9.1.9.9z', () => settings.setView({ showPen: !view.showPen }))}
         {toggle('חיבור אוטומטי של צורות נוגעות', view.autoMerge, 'M8 6a6 6 0 104.5 10A6 6 0 1016 6a6 6 0 00-4 1.5A6 6 0 008 6z', () => settings.setView({ autoMerge: !view.autoMerge }))}
-        <button className="tool units" title="יחידות מידה" onClick={() => settings.setView({ unitsMm: !view.unitsMm })}>
-          {view.unitsMm ? 'מ״מ' : 'יח׳'}
+        <button
+          className="tool units"
+          title={view.unitsMm ? 'כל המידות במ״מ. לחץ למעבר ליחידות גופן' : 'כל המידות ביחידות גופן. לחץ למעבר למ״מ'}
+          onClick={() => settings.setView({ unitsMm: !view.unitsMm })}
+        >
+          {view.unitsMm ? 'מ״מ' : 'יח׳ גופן'}
         </button>
         <span className="sep" />
         {toggle('הקטנה', false, 'M5 11h14v2H5z', () => zoomBy(1 / 1.25))}
@@ -434,13 +441,13 @@ export function GlyphEditor() {
           aria-label={`עורך האות ${glyph.name}`}
         />
         {view.showPen && penCheck && <PenBadge check={penCheck} />}
-        <p className="canvas-hint">ריבוע: גרירת נקודה · לחיצה על קו: בחירת קטע · לחיצה בתוך האות או ברווח: מדידת עובי · גלגלת: זום · רווח וגרירה: הזזת התצוגה</p>
+        <p className="canvas-hint">המידות ב{unitName} · ריבוע: גרירת נקודה · לחיצה על קו: בחירת קטע · לחיצה בתוך האות או ברווח: מדידת עובי · גלגלת: זום · רווח וגרירה: הזזת התצוגה</p>
       </div>
       {target && target.kind !== 'points' ? (
-        <ActionPanel glyph={glyph} target={target} fmt={fmt} userScale={userScale} onTarget={setTarget} />
+        <ActionPanel glyph={glyph} target={target} fmt={fmtUnit} userScale={userScale} onTarget={setTarget} />
       ) : (
         <PointInspector glyph={shown} selection={selectedPointKeys(target)} onCommit={commit} fmt={fmt}>
-          <ActionPanel glyph={glyph} target={target} fmt={fmt} userScale={userScale} onTarget={setTarget} compact />
+          <ActionPanel glyph={glyph} target={target} fmt={fmtUnit} userScale={userScale} onTarget={setTarget} compact />
         </PointInspector>
       )}
     </div>

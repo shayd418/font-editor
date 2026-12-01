@@ -60,7 +60,9 @@ export function App() {
             <rect x="21" y="21" width="4" height="4" fill="#fff" stroke="var(--accent)" />
           </svg>
           <div>
-            <b>עורך הגופנים</b>
+            <b>
+              עורך הגופנים <span className="app-version">גרסה {__APP_VERSION__}</span>
+            </b>
             {doc && <small dir="auto">{doc.info.familyName} · {doc.info.styleName}</small>}
           </div>
         </div>
