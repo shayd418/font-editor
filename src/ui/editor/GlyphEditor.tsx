@@ -34,6 +34,8 @@ export function GlyphEditor() {
   const view = settings.view;
   const pctx = useMemo(() => penContext(doc, pen), [doc, pen]);
   const fmt = useCallback((u: number) => formatLength(u, pctx, view.unitsMm), [pctx, view.unitsMm]);
+  // Numbers the user types are in the same unit the labels show (mm or font units).
+  const userScale = view.unitsMm && pctx ? pctx.mmPerUnit : 1;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -424,10 +426,10 @@ export function GlyphEditor() {
         <p className="canvas-hint">ריבוע: גרירת נקודה · לחיצה על קו: בחירת קטע · לחיצה בתוך האות או ברווח: מדידת עובי · גלגלת: זום · רווח וגרירה: הזזת התצוגה</p>
       </div>
       {target && target.kind !== 'points' ? (
-        <ActionPanel glyph={glyph} target={target} fmt={fmt} onTarget={setTarget} />
+        <ActionPanel glyph={glyph} target={target} fmt={fmt} userScale={userScale} onTarget={setTarget} />
       ) : (
         <PointInspector glyph={shown} selection={selectedPointKeys(target)} onCommit={commit} fmt={fmt}>
-          <ActionPanel glyph={glyph} target={target} fmt={fmt} onTarget={setTarget} compact />
+          <ActionPanel glyph={glyph} target={target} fmt={fmt} userScale={userScale} onTarget={setTarget} compact />
         </PointInspector>
       )}
     </div>

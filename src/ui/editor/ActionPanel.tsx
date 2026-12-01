@@ -2,7 +2,7 @@
  * Actions for the selected segment, stroke/gap or points, plus the typed-command line.
  * Every change shows as a live preview first; "החל" commits it.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Glyph } from '../../core/glyph';
 import { segmentLength } from '../../core/outline';
 import { getSegment } from '../../core/glyph';
@@ -14,6 +14,8 @@ interface Props {
   glyph: Glyph;
   target: Target | null;
   fmt: (u: number) => string;
+  /** User units per font unit (mm per unit when showing mm, else 1). */
+  userScale: number;
   onTarget: (t: Target | null) => void;
   compact?: boolean;
 }
@@ -27,7 +29,7 @@ const describe = (glyph: Glyph, t: Target, fmt: (u: number) => string): string =
   return `${t.keys.size} נקודות`;
 };
 
-export function ActionPanel({ glyph, target, fmt, onTarget, compact }: Props) {
+export function ActionPanel({ glyph, target, fmt, userScale, onTarget, compact }: Props) {
   const store = useAppStore();
   const actions = useMemo(() => actionsFor(target), [target]);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -37,23 +39,35 @@ export function ActionPanel({ glyph, target, fmt, onTarget, compact }: Props) {
   const [command, setCommand] = useState('');
   const [error, setError] = useState('');
 
+  const round = (v: number) => Math.round(v * 100) / 100;
+  /** Defaults shown in the user's unit; "set width" starts from the current width. */
+  const userDefaults = (a: Action): Record<string, number> => {
+    const d = defaultParams(a);
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(d)) out[k] = round(v * userScale);
+    if (a.id === 'setWidth' && target?.kind === 'span') out.width = round(target.span.length * userScale);
+    return out;
+  };
+  const toFont = (p: Record<string, number>): Record<string, number> =>
+    Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v / userScale]));
+
   useEffect(() => {
     if (!action) return;
-    setParams(defaultParams(action));
+    setParams(userDefaults(action));
     setChoices(defaultChoices(action));
   }, [action?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live preview of the chosen action.
   const result = useMemo(() => {
     if (!action || !target) return null;
-    const p = { ...defaultParams(action), ...params };
+    const p = toFont({ ...userDefaults(action), ...params });
     const c = { ...defaultChoices(action), ...choices };
     try {
       return action.apply(glyph, target, p, c);
     } catch {
       return null;
     }
-  }, [action, target, glyph, params, choices]);
+  }, [action, target, glyph, params, choices, userScale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (result && result !== glyph) store.setPreview(result, glyph);
@@ -79,7 +93,7 @@ export function ActionPanel({ glyph, target, fmt, onTarget, compact }: Props) {
       return;
     }
     setError('');
-    apply(parsed.action.apply(glyph, target!, parsed.params, parsed.choices), parsed.action.label);
+    apply(parsed.action.apply(glyph, target!, toFont(parsed.params), parsed.choices), parsed.action.label);
     setCommand('');
   };
 
@@ -160,8 +174,25 @@ function ActionControls({
   onApply: () => void;
   onCancel?: () => void;
 }) {
+  const edited = useRef(false);
   return (
-    <div className="action-controls">
+    <div
+      className="action-controls"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+          e.preventDefault();
+          onApply();
+        }
+      }}
+      onBlur={(e) => {
+        // Typed a value and clicked away (not onto the panel's own buttons): keep it.
+        const to = e.relatedTarget as Node | null;
+        if (edited.current && (e.target as HTMLElement).tagName === 'INPUT' && (!to || !e.currentTarget.contains(to))) {
+          edited.current = false;
+          onApply();
+        }
+      }}
+    >
       {action.params.map((p) => (
         <label key={p.id} className="num">
           <span>{p.label}</span>
@@ -171,7 +202,10 @@ function ActionControls({
             dir="ltr"
             value={params[p.id] ?? p.default}
             step={p.step ?? 1}
-            onChange={(e) => setParams({ ...params, [p.id]: Number(e.target.value) })}
+            onChange={(e) => {
+              edited.current = true;
+              setParams({ ...params, [p.id]: Number(e.target.value) });
+            }}
           />
         </label>
       ))}
@@ -195,7 +229,7 @@ function ActionControls({
           סגור
         </button>
       )}
-      <small className="muted">התצוגה המקדימה מופיעה על האות. המקור מקווקו.</small>
+      <small className="muted">Enter או יציאה מהשדה מחילים. המקור מקווקו.</small>
     </div>
   );
 }
