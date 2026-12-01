@@ -60,11 +60,11 @@
       "artifactName": "FontEditor-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
       "createDesktopShortcut": true,
       "shortcutName": "עורך הגופנים",
-      "perMachine": false
+      "runAfterFinish": true
     },
     "publish": [
       {
@@ -72,5 +72,6 @@
         "releaseType": "draft"
       }
     ]
-  }
+  },
+  "shellVersion": "1.0.3"
 }

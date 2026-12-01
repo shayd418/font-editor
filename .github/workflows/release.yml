@@ -59,6 +59,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
 
+      - name: העלאת העורך (לעדכון מיידי בלי התקנה)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          cp dist/index.html editor.html
+          node -e "const p=require('./package.json');require('fs').writeFileSync('editor.json',JSON.stringify({version:process.env.VERSION,minShell:p.shellVersion,notes:process.env.NOTES||''}))"
+          gh release upload "v$VERSION" editor.html editor.json --clobber
+
       - name: פרסום הגרסה
         shell: bash
         env:

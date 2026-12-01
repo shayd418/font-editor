@@ -212,3 +212,4 @@ button { cursor: pointer; }
 .board-legend { padding: 0 16px; }
 
 .release-notes { white-space: pre-wrap; max-height: 200px; overflow: auto; font: inherit; font-size: 13px; background: var(--bg, #f3f4f6); padding: 8px 10px; border-radius: 8px; margin: 0; }
+.error-text { color: #b91c1c; font-size: 14px; margin: 0; }

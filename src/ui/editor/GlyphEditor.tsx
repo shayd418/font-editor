@@ -249,6 +249,13 @@ export function GlyphEditor() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // A mouse is one pointer: never let a missed release (right-click menu, release outside the
+    // window) leave a stale entry that turns the next click into a "pinch" zoom.
+    if (e.pointerType === 'mouse') {
+      pointers.current.clear();
+      pinch.current = null;
+      if (e.button === 2) return; // right button: nothing to do on the canvas
+    }
     canvasRef.current!.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, local(e));
     if (pointers.current.size === 2) {
@@ -419,6 +426,10 @@ export function GlyphEditor() {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onLostPointerCapture={(e) => {
+            if (pointers.current.has(e.pointerId)) onPointerUp(e);
+          }}
+          onContextMenu={(e) => e.preventDefault()}
           onWheel={onWheel}
           aria-label={`עורך האות ${glyph.name}`}
         />

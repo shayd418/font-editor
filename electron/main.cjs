@@ -1,10 +1,41 @@
-// Desktop shell: one window that loads the built editor, native save dialog, and GitHub updates.
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+// Desktop shell: one window that loads the editor, native save dialog, and GitHub updates.
+//
+// Two kinds of update, both from GitHub Releases:
+//  - Editor update (almost always): the release carries editor.html + editor.json. We download
+//    that one file into the user's folder and reload the window. No installer, no restart.
+//  - Shell update (rare, only when this file or the preload changes): editor.json says which
+//    shell version the new editor needs. Then the full installer runs silently in the background.
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const fss = require('node:fs');
 const { autoUpdater } = require('electron-updater');
 
 let win = null;
+
+// ---- Where the editor lives ----
+const bundledEditor = path.join(__dirname, '..', 'dist', 'index.html');
+const editorDir = () => path.join(app.getPath('userData'), 'editor');
+const editorFile = () => path.join(editorDir(), 'index.html');
+const editorMeta = () => path.join(editorDir(), 'editor.json');
+
+/** Compare "1.2.3" versions: >0 when a is newer. */
+const cmp = (a, b) => {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  return 0;
+};
+
+/** The editor version in use: a downloaded one if it is newer than the one inside the app. */
+const currentEditor = () => {
+  try {
+    const meta = JSON.parse(fss.readFileSync(editorMeta(), 'utf8'));
+    if (cmp(meta.version, app.getVersion()) > 0 && fss.existsSync(editorFile())) return { version: meta.version, file: editorFile() };
+  } catch {
+    /* none downloaded yet */
+  }
+  return { version: app.getVersion(), file: bundledEditor };
+};
 
 const createWindow = () => {
   win = new BrowserWindow({
@@ -22,7 +53,7 @@ const createWindow = () => {
       sandbox: true,
     },
   });
-  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  win.loadFile(currentEditor().file);
   // External links open in the default browser, never inside the editor.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
@@ -56,38 +87,86 @@ ipcMain.handle('file:save', async (_e, filename, bytes) => {
   return 'saved';
 });
 
-// ---- Updates (GitHub Releases). Nothing downloads or installs without the user's OK. ----
+// ---- Updates. Nothing downloads or changes without the user's OK. ----
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
 
-ipcMain.handle('app:version', () => app.getVersion());
+/** owner/repo from the app-update.yml that electron-builder writes into the installed app. */
+const repo = () => {
+  try {
+    const y = fss.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+    const owner = /owner:\s*(\S+)/.exec(y)?.[1], name = /repo:\s*(\S+)/.exec(y)?.[1];
+    return owner && name ? `${owner}/${name}` : null;
+  } catch {
+    return null;
+  }
+};
+// FONT_EDITOR_UPDATE_BASE points the check at a local folder server for testing.
+const latestAsset = (name) => `${process.env.FONT_EDITOR_UPDATE_BASE || `https://github.com/${repo()}/releases/latest/download`}/${name}`;
+
+let pending = null; // what the last check found
+
+ipcMain.handle('app:version', () => currentEditor().version);
 
 ipcMain.handle('update:check', async () => {
-  if (!app.isPackaged) return { status: 'dev', current: app.getVersion() };
+  const current = currentEditor().version;
+  if (!app.isPackaged || (!repo() && !process.env.FONT_EDITOR_UPDATE_BASE)) return { status: 'dev', current };
   try {
-    const r = await autoUpdater.checkForUpdates();
-    if (!r?.updateInfo) return { status: 'error', current: app.getVersion(), message: 'לא נמצא מידע על גרסאות ב־GitHub' };
-    const latest = r?.updateInfo?.version;
-    const available = !!latest && r.isUpdateAvailable !== false && latest !== app.getVersion();
-    return { status: available ? 'available' : 'latest', current: app.getVersion(), latest, notes: r?.updateInfo?.releaseNotes ?? '' };
+    const res = await net.fetch(latestAsset('editor.json'), { cache: 'no-store' });
+    if (!res.ok) throw new Error(`GitHub ענה ${res.status}`);
+    const meta = await res.json(); // { version, minShell, notes }
+    if (cmp(meta.version, current) <= 0) return { status: 'latest', current };
+    pending = cmp(meta.minShell || '0', app.getVersion()) > 0 ? { kind: 'full', ...meta } : { kind: 'editor', ...meta };
+    return { status: 'available', current, latest: meta.version, notes: meta.notes || '', kind: pending.kind };
   } catch (e) {
-    return { status: 'error', current: app.getVersion(), message: String(e?.message ?? e) };
+    return { status: 'error', current, message: String(e?.message ?? e) };
   }
 });
 
 ipcMain.handle('update:download', async (e) => {
-  const onProgress = (p) => e.sender.send('update:progress', p.percent / 100);
-  autoUpdater.on('download-progress', onProgress);
+  const report = (f) => e.sender.send('update:progress', f);
   try {
-    await autoUpdater.downloadUpdate();
-    return { ok: true };
+    if (!pending) throw new Error('אין עדכון ממתין');
+    if (pending.kind === 'editor') {
+      const res = await net.fetch(latestAsset('editor.html'), { cache: 'no-store' });
+      if (!res.ok || !res.body) throw new Error(`GitHub ענה ${res.status}`);
+      const total = Number(res.headers.get('content-length')) || 0;
+      const chunks = [];
+      let got = 0;
+      for await (const chunk of res.body) {
+        chunks.push(Buffer.from(chunk));
+        got += chunk.length;
+        if (total) report(got / total);
+      }
+      const html = Buffer.concat(chunks);
+      if (!html.subarray(0, 200).toString('utf8').toLowerCase().includes('<!doctype html')) throw new Error('הקובץ שהתקבל אינו העורך');
+      await fs.mkdir(editorDir(), { recursive: true });
+      await fs.writeFile(editorFile() + '.tmp', html);
+      await fs.rename(editorFile() + '.tmp', editorFile());
+      await fs.writeFile(editorMeta(), JSON.stringify({ version: pending.version }));
+      return { ok: true, kind: 'editor' };
+    }
+    // Shell update: full installer, downloaded through electron-updater.
+    const onProgress = (p) => report(p.percent / 100);
+    autoUpdater.on('download-progress', onProgress);
+    try {
+      await autoUpdater.checkForUpdates();
+      await autoUpdater.downloadUpdate();
+    } finally {
+      autoUpdater.off('download-progress', onProgress);
+    }
+    return { ok: true, kind: 'full' };
   } catch (err) {
     return { ok: false, message: String(err?.message ?? err) };
-  } finally {
-    autoUpdater.off('download-progress', onProgress);
   }
 });
 
 ipcMain.handle('update:install', () => {
-  setImmediate(() => autoUpdater.quitAndInstall(false, true));
+  if (pending?.kind === 'editor') {
+    pending = null;
+    win.loadFile(currentEditor().file); // instant: just reload the window
+    return;
+  }
+  // Silent install (no wizard), then the app starts again by itself.
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
 });
