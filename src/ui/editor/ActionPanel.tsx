@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Glyph } from '../../core/glyph';
 import { segmentLength } from '../../core/outline';
 import { getSegment } from '../../core/glyph';
+import { lineDegrees, slopeDegrees } from '../../core/snap';
 import { actionsFor, defaultParams, defaultChoices, parseCommand, type Action, type Target } from '../../core/actions';
 import { remeasureSpan } from '../../core/edits';
 import { useAppStore } from '../hooks';
@@ -24,7 +25,11 @@ const describe = (glyph: Glyph, t: Target, fmt: (u: number) => string): string =
   if (t.kind === 'span') return `${t.span.kind === 'stroke' ? 'עובי הקו' : 'רוחב הרווח'}: ${fmt(t.span.length)}`;
   if (t.kind === 'segment') {
     const s = getSegment(glyph, t.ref);
-    return s ? `${s.kind === 'line' ? 'קו ישר' : 'קו מעוגל'}, אורך ${fmt(segmentLength(s))}` : 'קטע';
+    if (!s) return 'קטע';
+    if (s.kind !== 'line') return `קו מעוגל, אורך ${fmt(segmentLength(s))}`;
+    const deg = lineDegrees(s.from, s.to);
+    const straight = Math.min(deg % 90, 90 - (deg % 90)) < 1e-6;
+    return `קו ישר, אורך ${fmt(segmentLength(s))}, זווית ${straight ? `${Math.round(slopeDegrees(deg))}° (ישר ✓)` : `${slopeDegrees(deg).toFixed(1)}°`}`;
   }
   return `${t.keys.size} נקודות`;
 };
