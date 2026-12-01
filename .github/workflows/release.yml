@@ -59,4 +59,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ inputs.version }}
           NOTES: ${{ inputs.notes }}
-        run: gh release edit "v$VERSION" --notes "$NOTES"
+        run: |
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq .id)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -f body="$NOTES"
