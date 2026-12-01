@@ -39,6 +39,14 @@ jobs:
       - name: בדיקות
         run: npm test
 
+      - name: יצירת תגית לגרסה
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git tag -f "v$VERSION"
+          git push -f origin "v$VERSION"
+
       - name: בנייה ופרסום
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
