@@ -1,3 +1,5 @@
+# Builds the Windows installer and publishes it as a GitHub Release.
+# Run it from the Actions tab ("Run workflow") and type the new version, e.g. 1.0.1.
 name: פרסום גרסה
 
 on:
@@ -19,23 +21,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - name: התקנת תלויות
         run: npm ci
+
       - name: קביעת מספר הגרסה
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
       - name: בדיקות
         run: npm test
+
       - name: בנייה ופרסום
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
+
       - name: הוספת "מה חדש" לגרסה
         if: ${{ inputs.notes != '' }}
         shell: bash
