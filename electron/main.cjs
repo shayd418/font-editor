@@ -5,11 +5,19 @@
 //    that one file into the user's folder and reload the window. No installer, no restart.
 //  - Shell update (rare, only when this file or the preload changes): editor.json says which
 //    shell version the new editor needs. Then the full installer runs silently in the background.
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const fss = require('node:fs');
 const { autoUpdater } = require('electron-updater');
+// The same HTTP client electron-updater uses for the installer (handles GitHub's redirects to storage).
+const { ElectronHttpExecutor } = require('electron-updater/out/electronHttpExecutor');
+const { CancellationToken } = require('builder-util-runtime');
+
+const http = new ElectronHttpExecutor();
+const getBuffer = (url) => http.downloadToBuffer(new URL(url), { cancellationToken: new CancellationToken(), headers: { 'Cache-Control': 'no-cache' } });
+const getFile = (url, dest, onProgress) =>
+  http.download(new URL(url), dest, { cancellationToken: new CancellationToken(), onProgress: (p) => onProgress(p.percent / 100) });
 
 let win = null;
 
@@ -112,9 +120,7 @@ ipcMain.handle('update:check', async () => {
   const current = currentEditor().version;
   if (!app.isPackaged || (!repo() && !process.env.FONT_EDITOR_UPDATE_BASE)) return { status: 'dev', current };
   try {
-    const res = await net.fetch(latestAsset('editor.json'), { cache: 'no-store' });
-    if (!res.ok) throw new Error(`GitHub ענה ${res.status}`);
-    const meta = await res.json(); // { version, minShell, notes }
+    const meta = JSON.parse((await getBuffer(latestAsset('editor.json'))).toString('utf8')); // { version, minShell, notes }
     if (cmp(meta.version, current) <= 0) return { status: 'latest', current };
     pending = cmp(meta.minShell || '0', app.getVersion()) > 0 ? { kind: 'full', ...meta } : { kind: 'editor', ...meta };
     return { status: 'available', current, latest: meta.version, notes: meta.notes || '', kind: pending.kind };
@@ -128,21 +134,12 @@ ipcMain.handle('update:download', async (e) => {
   try {
     if (!pending) throw new Error('אין עדכון ממתין');
     if (pending.kind === 'editor') {
-      const res = await net.fetch(latestAsset('editor.html'), { cache: 'no-store' });
-      if (!res.ok || !res.body) throw new Error(`GitHub ענה ${res.status}`);
-      const total = Number(res.headers.get('content-length')) || 0;
-      const chunks = [];
-      let got = 0;
-      for await (const chunk of res.body) {
-        chunks.push(Buffer.from(chunk));
-        got += chunk.length;
-        if (total) report(got / total);
-      }
-      const html = Buffer.concat(chunks);
-      if (!html.subarray(0, 200).toString('utf8').toLowerCase().includes('<!doctype html')) throw new Error('הקובץ שהתקבל אינו העורך');
       await fs.mkdir(editorDir(), { recursive: true });
-      await fs.writeFile(editorFile() + '.tmp', html);
-      await fs.rename(editorFile() + '.tmp', editorFile());
+      const tmp = editorFile() + '.tmp';
+      await getFile(latestAsset('editor.html'), tmp, report);
+      const head = (await fs.readFile(tmp)).subarray(0, 200).toString('utf8').toLowerCase();
+      if (!head.includes('<!doctype html')) throw new Error('הקובץ שהתקבל אינו העורך');
+      await fs.rename(tmp, editorFile());
       await fs.writeFile(editorMeta(), JSON.stringify({ version: pending.version }));
       return { ok: true, kind: 'editor' };
     }
