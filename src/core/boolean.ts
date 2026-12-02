@@ -78,7 +78,11 @@ const lineLine = (a: Vec[], b: Vec[]): Array<[number, number]> => {
 const intersect = (a: Vec[], b: Vec[]): Array<[number, number]> => {
   if (a.length === 2 && b.length === 2) return lineLine(a, b);
   const out: Array<[number, number]> = [];
+  // Work budget: curves lying on top of each other overlap at every subdivision, and an
+  // unbounded search there froze the editor. Past the budget they are treated as touching.
+  let budget = 6000;
   const rec = (a0: number, a1: number, b0: number, b1: number, depth: number) => {
+    if (--budget < 0 || out.length > 64) return;
     const pa = slice(a, a0, a1), pb = slice(b, b0, b1);
     if (!boxesOverlap(bbox(pa), bbox(pb))) return;
     const sa = Math.max(...pa.map((p) => dist(p, pa[0]))), sb = Math.max(...pb.map((p) => dist(p, pb[0])));
@@ -97,7 +101,7 @@ const intersect = (a: Vec[], b: Vec[]): Array<[number, number]> => {
     }
   };
   rec(0, 1, 0, 1, 0);
-  if (out.length > 64) return []; // (nearly) coincident curves: treat as touching, not crossing
+  if (out.length > 64 || budget < 0) return []; // (nearly) coincident curves: treat as touching, not crossing
   // merge near-duplicates produced by neighbouring sub-boxes
   return out.filter((x, i) => out.findIndex((y) => Math.abs(y[0] - x[0]) < 1e-3 && Math.abs(y[1] - x[1]) < 1e-3) === i);
 };
@@ -166,6 +170,19 @@ export const booleanOp = (subject: readonly Contour[], clip: readonly Contour[],
     if (fl === fr) continue;
     // TrueType convention: ink on the right-hand side.
     kept.push(fr ? piece : [...piece].reverse());
+  }
+
+  // Edges lying on top of each other (doubled shapes) are kept once.
+  {
+    const seen = new Set<string>();
+    const r = (v: number) => Math.round(v * 10);
+    for (let i = kept.length - 1; i >= 0; i--) {
+      const p = kept[i];
+      const m = segmentPointAt(asSegment(p), 0.5);
+      const k = [p[0], p[p.length - 1], m].map((q) => `${r(q.x)},${r(q.y)}`).join(';');
+      if (seen.has(k)) kept.splice(i, 1);
+      else seen.add(k);
+    }
   }
 
   if (!force && crossings === 0 && clip.length === 0 && kept.length === pieces.length) return { contours: subject as Contour[], changed: false };

@@ -23,6 +23,8 @@ export interface DragSnap {
 
 interface Neighbor {
   readonly index: number;
+  /** Walking direction from the point to this neighbour (+1 forward, -1 backward). */
+  readonly dir: 1 | -1;
   /** A straight line connects the two points (no handles in between). */
   readonly line: boolean;
 }
@@ -31,14 +33,14 @@ interface Neighbor {
 export const onNeighbors = (c: Contour, i: number): Neighbor[] => {
   const n = c.points.length;
   const out: Neighbor[] = [];
-  for (const dir of [-1, 1]) {
+  for (const dir of [-1, 1] as const) {
     let j = i, offs = 0;
     for (let k = 0; k < n; k++) {
       j = (j + dir + n) % n;
       if (c.points[j].on) break;
       offs++;
     }
-    if (j !== i && c.points[j].on) out.push({ index: j, line: offs === 0 });
+    if (j !== i && c.points[j].on) out.push({ index: j, dir, line: offs === 0 });
   }
   return out;
 };
@@ -118,7 +120,7 @@ export const joinIfTouching = (g: Glyph, key: string, tol = 0.5): Glyph => {
     // Remove the dropped point and the handles between it and the neighbour.
     const n = c.points.length;
     const drop = new Set<number>([ref.point]);
-    const dir = (nb.index - ref.point + n) % n <= n / 2 ? 1 : -1;
+    const dir = nb.dir;
     for (let j = (ref.point + dir + n) % n; j !== nb.index; j = (j + dir + n) % n) drop.add(j);
     const points = c.points.filter((_, i) => !drop.has(i));
     return { ...g, contours: g.contours.map((cc, i) => (i === ref.contour ? { points } : cc)) };
