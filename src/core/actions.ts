@@ -19,6 +19,7 @@ import {
   type SpanMode,
 } from './edits';
 import { removeOverlaps } from './boolean';
+import { insertPoint, deletePoints, cutAcross } from './pointEdits';
 
 export type Target =
   | { kind: 'points'; keys: ReadonlySet<string> }
@@ -48,6 +49,8 @@ export interface Action {
   readonly choices?: readonly ChoiceSpec[];
   /** Words that select this action in a typed command (Hebrew and English). */
   readonly words: readonly string[];
+  /** Extra condition beyond the target kind (e.g. only strokes, not gaps). */
+  readonly when?: (t: Target) => boolean;
   apply(g: Glyph, t: Target, p: Record<string, number>, c: Record<string, string>): Glyph;
 }
 
@@ -175,9 +178,34 @@ export const ACTIONS: readonly Action[] = [
     words: ['חבר', 'אחד', 'merge', 'union'],
     apply: (g) => removeOverlaps(g),
   },
+  {
+    id: 'cut',
+    label: 'חתוך (גשר לשבלונה)',
+    targets: ['span'],
+    when: (t) => t.kind === 'span' && t.span.kind === 'stroke',
+    params: [{ id: 'width', label: 'רוחב החתך', default: 30 }],
+    words: ['חתוך', 'חתך', 'גשר', 'cut'],
+    apply: (g, t, p) => (t.kind === 'span' ? cutAcross(g, t.span, p.width) : g),
+  },
+  {
+    id: 'addPoint',
+    label: 'הוסף ריבוע באמצע',
+    targets: ['segment'],
+    params: [],
+    words: ['הוסף', 'ריבוע', 'add'],
+    apply: (g, t) => (t.kind === 'segment' ? insertPoint(g, t.ref, 0.5)?.glyph ?? g : g),
+  },
+  {
+    id: 'deletePoints',
+    label: 'מחק ריבוע (חבר קווים)',
+    targets: ['points'],
+    params: [],
+    words: ['מחק', 'delete'],
+    apply: (g, t) => (t.kind === 'points' ? deletePoints(g, t.keys) : g),
+  },
 ];
 
-export const actionsFor = (t: Target | null): Action[] => (t ? ACTIONS.filter((a) => a.targets.includes(t.kind)) : []);
+export const actionsFor = (t: Target | null): Action[] => (t ? ACTIONS.filter((a) => a.targets.includes(t.kind) && (!a.when || a.when(t))) : []);
 
 export const defaultParams = (a: Action): Record<string, number> => Object.fromEntries(a.params.map((p) => [p.id, p.default]));
 export const defaultChoices = (a: Action): Record<string, string> => Object.fromEntries((a.choices ?? []).map((c) => [c.id, c.options[0][0]]));

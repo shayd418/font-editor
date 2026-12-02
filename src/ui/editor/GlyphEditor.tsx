@@ -16,6 +16,7 @@ import { useAppStore, useSettings } from '../hooks';
 import { Icon } from '../components/Icon';
 import { PointInspector } from './PointInspector';
 import { ActionPanel } from './ActionPanel';
+import { deletePoints } from '../../core/pointEdits';
 import { penContext, formatLength } from '../penContext';
 import { usePenCheck } from '../usePenCheck';
 
@@ -161,10 +162,18 @@ export function GlyphEditor() {
 
   const commit = useCallback((after: Glyph, label: string) => store.commitGlyph(after, label), [store]);
 
-  const setTarget = useCallback((t: Target | null) => {
-    live.current.target = t;
-    setTargetState(t);
-  }, []);
+  // Point and segment selections refer to point indices, so they are valid only for the outline
+  // structure they were made on (read from the document: it is current even mid-commit).
+  const structOf = (g: Glyph | undefined) => (g ? g.contours.map((c) => c.points.length).join(',') : '');
+  const targetStruct = useRef('');
+  const setTarget = useCallback(
+    (t: Target | null) => {
+      live.current.target = t;
+      targetStruct.current = store.currentGlyph == null ? '' : structOf(store.doc?.glyph(store.currentGlyph));
+      setTargetState(t);
+    },
+    [store],
+  );
 
   const ctx: ToolContext = useMemo(
     () => ({
@@ -191,10 +200,10 @@ export function GlyphEditor() {
     setTarget(null);
     fit();
   }, [store.currentGlyph]); // eslint-disable-line react-hooks/exhaustive-deps
-  const structure = glyph.contours.map((c) => c.points.length).join(',');
+  const structure = structOf(glyph);
   useEffect(() => {
     const t = live.current.target;
-    if (t && t.kind !== 'span') setTarget(null);
+    if (t && t.kind !== 'span' && targetStruct.current !== structure) setTarget(null);
   }, [structure, setTarget]);
 
   useEffect(draw);
@@ -375,6 +384,12 @@ export function GlyphEditor() {
         commit(translatePoints(live.current.glyph, keys, dir[0] * step, dir[1] * step), 'הזזה במקלדת');
         return;
       }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && keys.size) {
+        e.preventDefault();
+        commit(deletePoints(live.current.glyph, keys), 'מחיקת ריבוע');
+        setTarget(null);
+        return;
+      }
       if (e.key === '0' && mod) {
         e.preventDefault();
         fit();
@@ -441,7 +456,7 @@ export function GlyphEditor() {
           aria-label={`עורך האות ${glyph.name}`}
         />
         {view.showPen && penCheck && <PenBadge check={penCheck} />}
-        <p className="canvas-hint">המידות ב{unitName} · ריבוע: גרירת נקודה · לחיצה על קו: בחירת קטע · לחיצה בתוך האות או ברווח: מדידת עובי · גלגלת: זום · רווח וגרירה: הזזת התצוגה</p>
+        <p className="canvas-hint">המידות ב{unitName} · ריבוע: גרירת נקודה · לחיצה כפולה על קו: הוספת ריבוע · Delete: מחיקת ריבוע · לחיצה על קו: בחירת קטע · לחיצה בתוך האות או ברווח: מדידת עובי · גלגלת: זום · רווח וגרירה: הזזת התצוגה</p>
       </div>
       {target && target.kind !== 'points' ? (
         <ActionPanel glyph={glyph} target={target} fmt={fmtUnit} userScale={userScale} onTarget={setTarget} />

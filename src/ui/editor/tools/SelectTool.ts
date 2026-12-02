@@ -3,7 +3,8 @@
  * click inside a stroke or a gap to select its thickness / width, drag on empty space to box-select.
  */
 import { type Vec, rectFromPoints, sub, dist } from '../../../core/geometry';
-import { type Glyph, pointKey, pointsInRect, translatePoints, getSegment, segmentPointKeys, parsePointKey } from '../../../core/glyph';
+import { type Glyph, pointKey, pointsInRect, translatePoints, getSegment, segmentPointKeys, parsePointKey, segmentKey } from '../../../core/glyph';
+import { insertPoint, nearestT } from '../../../core/pointEdits';
 import { snapPointDrag, joinIfTouching, slopeDegrees, type DragSnap } from '../../../core/snap';
 import { chordAt } from '../../../core/outline';
 import type { Tool, ToolContext, ToolPointer } from './Tool';
@@ -21,6 +22,7 @@ export class SelectTool implements Tool {
   readonly icon = 'M5 3l14 8-6.5 1.5L16 20l-2.5 1-3.5-7.5L5 18z';
   readonly cursor = 'default';
   private state: State = { kind: 'idle' };
+  private lastSegClick: { key: string; time: number } | null = null;
 
   down(ctx: ToolContext, e: ToolPointer): void {
     const hit = ctx.hitPoint(e.screen, e.touch);
@@ -40,6 +42,20 @@ export class SelectTool implements Tool {
     }
     const seg = ctx.hitSegment(e.screen, e.touch);
     if (seg) {
+      // Double click on a line: add a square there (the line is cut in two, the shape stays).
+      const now = performance.now(), k = segmentKey(seg);
+      if (this.lastSegClick && this.lastSegClick.key === k && now - this.lastSegClick.time < 400) {
+        this.lastSegClick = null;
+        const base = ctx.committed();
+        const r = insertPoint(base, seg, nearestT(base, seg, e.font));
+        if (r) {
+          ctx.commit(r.glyph, 'הוספת ריבוע');
+          ctx.setTarget({ kind: 'points', keys: new Set([r.key]) });
+        }
+        this.state = { kind: 'idle' };
+        return;
+      }
+      this.lastSegClick = { key: k, time: now };
       const s = getSegment(ctx.committed(), seg)!;
       ctx.setTarget({ kind: 'segment', ref: seg });
       this.state = { kind: 'drag', start: e.font, base: ctx.committed(), keys: new Set(segmentPointKeys(seg, s)), moved: false };
