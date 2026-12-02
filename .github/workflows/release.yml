@@ -19,6 +19,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # electron-builder fetches its own Electron; skip the second copy npm would download.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +42,17 @@ jobs:
       - name: בדיקות
         run: npm test
 
+      - name: האם השתנתה מעטפת התוכנה?
+        id: kind
+        shell: bash
+        run: |
+          # Editor-only release when the shell version equals the one the latest release needs:
+          # then only the editor file is built (about a minute) and no installer.
+          PREV=$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/editor.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).minShell||'')}catch{console.log('')}})" || true)
+          CUR=$(node -p "require('./package.json').shellVersion")
+          if [ "$PREV" = "$CUR" ]; then echo "full=false" >> "$GITHUB_OUTPUT"; else echo "full=true" >> "$GITHUB_OUTPUT"; fi
+          echo "previous shell: $PREV, this shell: $CUR"
+
       - name: הכנת דף הגרסה
         shell: bash
         env:
@@ -54,10 +68,15 @@ jobs:
           git push -f origin "v$VERSION"
           gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$VERSION" -f name="$VERSION" -f body="$NOTES" -F draft=true > /dev/null
 
-      - name: בנייה והעלאה
+      - name: בניית קובץ ההתקנה (רק כשהמעטפת השתנתה)
+        if: steps.kind.outputs.full == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
+
+      - name: בניית העורך בלבד
+        if: steps.kind.outputs.full != 'true'
+        run: npm run build
 
       - name: העלאת העורך (לעדכון מיידי בלי התקנה)
         shell: bash
