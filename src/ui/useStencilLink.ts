@@ -22,7 +22,12 @@ export function useStencilLink() {
 
   useEffect(() => {
     if (!desktop?.onLinkOpen) return;
-    desktop.onLinkOpen(async (job) => {
+    desktop.onLinkOpen(async (raw) => {
+      // older shells pass only id, name and bytes: the studio also tucks its numbers into the name, after \u0001
+      const [name, extra] = raw.name.split('\u0001');
+      let meta = raw.meta;
+      if ((!meta || !Object.keys(meta).length) && extra) try { meta = JSON.parse(extra); } catch { meta = {}; }
+      const job = { ...raw, name, meta };
       const data = await appStore.runTask(`פותח את ${job.name} מסטודיו השבלונות`, (p) => loadFont(job.bytes, `${job.name}.ttf`, p));
       if (!data) return;
       const doc = new FontDocument(data);
