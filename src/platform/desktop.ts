@@ -11,6 +11,10 @@ export interface DesktopBridge {
   checkForUpdates(): Promise<UpdateCheck>;
   downloadUpdate(onProgress: (fraction: number) => void): Promise<{ ok: boolean; kind?: 'editor' | 'full'; message?: string }>;
   installUpdate(): Promise<void>;
+  /** Live link with the stencil studio (shell 1.0.8 and later). */
+  onLinkOpen?(fn: (job: { id: string; name: string; bytes: Uint8Array }) => void): void;
+  onLinkCancel?(fn: (id: string) => void): void;
+  linkDone?(id: string, bytes: Uint8Array): Promise<boolean>;
 }
 
 export const desktop: DesktopBridge | undefined = (globalThis as unknown as { desktop?: DesktopBridge }).desktop;

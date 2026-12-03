@@ -171,3 +171,70 @@ ipcMain.handle('update:install', () => {
   installing = true;
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
 });
+
+// ---- Live link with the stencil studio ----
+// The stencil studio (another app on this computer) sends a font here to be edited, then waits
+// for it to come back. Only this computer can reach the server (127.0.0.1).
+const LINK_PORT = 47811;
+const linkJobs = new Map(); // id -> { name, result: Buffer | null, cancelled }
+const linkServer = require('node:http').createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+  const url = new URL(req.url, 'http://127.0.0.1');
+  if (req.method === 'GET' && url.pathname === '/ping') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ app: 'font-editor', link: 1 }));
+  if (req.method === 'POST' && url.pathname === '/edit') {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 60e6) req.destroy();
+      else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const { id, name, ttf } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!id || !ttf) throw new Error('bad request');
+        linkJobs.set(String(id), { name: String(name || 'גופן'), result: null, cancelled: false });
+        if (win) {
+          win.webContents.send('link:open', { id: String(id), name: String(name || 'גופן'), bytes: new Uint8Array(Buffer.from(ttf, 'base64')) });
+          if (win.isMinimized()) win.restore();
+          win.show();
+          win.focus();
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+      } catch (e) {
+        res.writeHead(400).end(String(e?.message ?? e));
+      }
+    });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/result') {
+    const job = linkJobs.get(url.searchParams.get('id') || '');
+    if (!job) return res.writeHead(404).end();
+    if (job.cancelled) return res.writeHead(410).end();
+    if (!job.result) return res.writeHead(204).end();
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ttf: job.result.toString('base64') }));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/cancel') {
+    const job = linkJobs.get(url.searchParams.get('id') || '');
+    if (job) job.cancelled = true;
+    if (win) win.webContents.send('link:cancel', url.searchParams.get('id'));
+    return res.writeHead(204).end();
+  }
+  res.writeHead(404).end();
+});
+linkServer.on('error', () => {
+  /* port taken: the live link is simply off */
+});
+app.whenReady().then(() => linkServer.listen(LINK_PORT, '127.0.0.1'));
+
+ipcMain.handle('link:done', (_e, id, bytes) => {
+  const job = linkJobs.get(String(id));
+  if (!job || job.cancelled) return false;
+  job.result = Buffer.from(bytes);
+  return true;
+});

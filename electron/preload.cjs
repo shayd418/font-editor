@@ -11,4 +11,8 @@ contextBridge.exposeInMainWorld('desktop', {
     return ipcRenderer.invoke('update:download').finally(() => ipcRenderer.removeListener('update:progress', listener));
   },
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  // Live link with the stencil studio.
+  onLinkOpen: (fn) => ipcRenderer.on('link:open', (_e, job) => fn(job)),
+  onLinkCancel: (fn) => ipcRenderer.on('link:cancel', (_e, id) => fn(id)),
+  linkDone: (id, bytes) => ipcRenderer.invoke('link:done', id, bytes),
 });

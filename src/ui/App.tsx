@@ -10,6 +10,7 @@ import { Icon } from './components/Icon';
 import { PenPanel } from './components/PenPanel';
 import { AlphabetBoard } from './components/AlphabetBoard';
 import { UpdateButton } from './components/UpdateButton';
+import { useStencilLink } from './useStencilLink';
 
 const ACCEPT = '.ttf,.otf,.woff,font/ttf,font/otf,font/woff';
 type Tab = 'glyphs' | 'edit' | 'preview';
@@ -17,6 +18,7 @@ type Tab = 'glyphs' | 'edit' | 'preview';
 export function App() {
   const store = useAppStore();
   const open = useFontOpener();
+  const stencil = useStencilLink();
   const fileInput = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
   const [penOpen, setPenOpen] = useState(false);
@@ -85,8 +87,13 @@ export function App() {
               {narrow ? <Icon d="M20.7 5.6l-2.3-2.3a1 1 0 00-1.4 0L4 16.3V20h3.7l13-13a1 1 0 000-1.4z" /> : 'קולמוס ושבלונה'}
             </button>
           )}
+          {doc && stencil.link && (
+            <button className="btn primary" onClick={stencil.sendBack} title={`מחזיר את ${stencil.link.name} לסטודיו השבלונות`}>
+              שמור וחזור לסטודיו שבלונות
+            </button>
+          )}
           {doc && (
-            <button className="btn primary" onClick={() => setExporting(true)}>
+            <button className={stencil.link ? 'btn' : 'btn primary'} onClick={() => setExporting(true)}>
               ייצוא
             </button>
           )}
