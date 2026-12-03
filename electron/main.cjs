@@ -195,11 +195,11 @@ const linkServer = require('node:http').createServer((req, res) => {
     });
     req.on('end', () => {
       try {
-        const { id, name, ttf } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const { id, name, ttf, meta } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!id || !ttf) throw new Error('bad request');
         linkJobs.set(String(id), { name: String(name || 'גופן'), result: null, cancelled: false });
         if (win) {
-          win.webContents.send('link:open', { id: String(id), name: String(name || 'גופן'), bytes: new Uint8Array(Buffer.from(ttf, 'base64')) });
+          win.webContents.send('link:open', { id: String(id), name: String(name || 'גופן'), bytes: new Uint8Array(Buffer.from(ttf, 'base64')), meta: meta && typeof meta === 'object' ? meta : {} });
           if (win.isMinimized()) win.restore();
           win.show();
           win.focus();

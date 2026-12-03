@@ -4,6 +4,9 @@ import { loadFont } from '../io/fontReader';
 import { EXPORT_FORMATS } from '../io/exportFormats';
 import { desktop } from '../platform/desktop';
 import { appStore } from './appStore';
+import { settingsStore } from './settingsStore';
+import { referenceHeight } from '../core/pen/penPass';
+import type { PenSettings } from '../core/pen/penSettings';
 
 export interface StencilLink {
   readonly id: string;
@@ -22,7 +25,15 @@ export function useStencilLink() {
     desktop.onLinkOpen(async (job) => {
       const data = await appStore.runTask(`פותח את ${job.name} מסטודיו השבלונות`, (p) => loadFont(job.bytes, `${job.name}.ttf`, p));
       if (!data) return;
-      appStore.openDocument(new FontDocument(data));
+      const doc = new FontDocument(data);
+      // measure in the studio's millimetres: the same letter size and pen as there
+      const m = job.meta ?? {};
+      const patch: Partial<PenSettings> = {};
+      if (m.pen) for (const k of ['nib', 'nibWidthMm', 'nibThicknessMm', 'nibAngleDeg', 'penAngleDeg', 'includeShadow', 'stencilMm', 'minMaterialMm'] as const) if (m.pen[k] !== undefined) (patch as Record<string, unknown>)[k] = m.pen[k];
+      if (m.mmPerUnit && m.mmPerUnit > 0) patch.letterHeightMm = +(m.mmPerUnit * referenceHeight(doc.glyphs, doc.info.capHeight || doc.info.ascender * 0.7)).toFixed(3);
+      if (Object.keys(patch).length) settingsStore.setPen(patch);
+      if (m.mmPerUnit) settingsStore.setView({ unitsMm: true });
+      appStore.openDocument(doc);
       setLink({ id: job.id, name: job.name });
       appStore.notify('info', 'הגופן הגיע מסטודיו השבלונות. בסיום לחץ "שמור וחזור".');
     });
